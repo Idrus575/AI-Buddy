@@ -1,0 +1,540 @@
+// Prisma schema for AI Buddy.
+// This schema reflects the approved relational architecture for users, conversations,
+// learning progress, social features, and system notifications.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING_VERIFICATION
+  SUSPENDED
+  DELETED
+}
+
+enum AuthProvider {
+  CLERK
+  GOOGLE
+  GITHUB
+  EMAIL
+}
+
+enum Language {
+  ENGLISH
+  TELUGU
+  HINDI
+  OTHER
+}
+
+enum ThemeMode {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum CorrectionStyle {
+  STRICT
+  BALANCED
+  FRIENDLY
+}
+
+enum ConversationMode {
+  CHAT
+  VOICE
+  GROUP
+  ROOM
+}
+
+enum ConversationStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum VoiceSessionStatus {
+  STARTED
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  BLOCKED
+}
+
+enum FriendRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+enum RoomRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum GroupConversationStatus {
+  ACTIVE
+  ENDED
+}
+
+enum LeaderboardPeriodType {
+  DAILY
+  WEEKLY
+  MONTHLY
+  ALL_TIME
+}
+
+enum LeaderboardMetricType {
+  XP
+  STREAK
+  SPEAKING_SCORE
+}
+
+enum NotificationType {
+  FRIEND_REQUEST
+  FRIEND_ACCEPTED
+  BADGE_EARNED
+  STREAK_REMINDER
+  GOAL_REMINDER
+  ROOM_INVITE
+  CONVERSATION_FEEDBACK
+}
+
+model User {
+  id              String     @id @default(uuid()) @db.Uuid
+  email           String     @unique
+  username        String     @unique
+  status          UserStatus @default(ACTIVE)
+  emailVerifiedAt DateTime?  @db.Timestamp(6)
+  lastLoginAt     DateTime?  @db.Timestamp(6)
+  createdAt       DateTime   @default(now()) @db.Timestamp(6)
+  updatedAt       DateTime   @updatedAt @db.Timestamp(6)
+  deletedAt       DateTime?  @db.Timestamp(6)
+
+  profile                   UserProfile?
+  settings                  UserSettings?
+  progress                  UserProgress?
+  identities                AuthIdentity[]
+  streaks                   DailyStreak[]
+  xpEvents                  XpEvent[]
+  badges                    UserBadge[]
+  conversations             Conversation[]
+  sentMessages              ConversationMessage[]     @relation("sentMessages")
+  voiceSessions             VoiceSession[]
+  scores                    CommunicationScore[]
+  friendshipsAsUser         Friendship[]              @relation("friendshipsAsUser")
+  friendshipsAsFriend       Friendship[]              @relation("friendshipsAsFriend")
+  sentFriendRequests        FriendRequest[]           @relation("sentFriendRequests")
+  receivedFriendRequests    FriendRequest[]           @relation("receivedFriendRequests")
+  roomMemberships           RoomMember[]
+  groupMemberships          GroupConversationMember[]
+  leaderboardEntries        LeaderboardEntry[]
+  notifications             Notification[]            @relation("userNotifications")
+  relatedNotifications      Notification[]            @relation("relatedUserNotifications")
+  createdFriendRooms        FriendRoom[]              @relation("createdFriendRooms")
+  createdGroupConversations GroupConversation[]       @relation("createdGroupConversations")
+
+  @@index([email])
+  @@index([username])
+  @@index([status])
+}
+
+model UserProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @db.Uuid
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName    String?
+  avatarUrl      String?
+  bio            String?
+  nativeLanguage Language @default(TELUGU)
+  targetLanguage Language @default(ENGLISH)
+  timezone       String?
+  country        String?
+  isPublic       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @db.Timestamp(6)
+  updatedAt      DateTime @updatedAt @db.Timestamp(6)
+
+  @@index([displayName])
+}
+
+model UserSettings {
+  id                     String          @id @default(uuid()) @db.Uuid
+  userId                 String          @unique @db.Uuid
+  user                   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme                  ThemeMode       @default(LIGHT)
+  notificationsEnabled   Boolean         @default(true)
+  voiceEnabled           Boolean         @default(true)
+  correctionStyle        CorrectionStyle @default(BALANCED)
+  teluguAssistanceLevel  Int             @default(2)
+  englishDifficultyLevel Int             @default(2)
+  preferredAiPersonality String?
+  speakingSpeed          Int             @default(1)
+  aiVoice                String?
+  dailyReminderTime      String?
+  preferredTopics        String[]        @default([])
+  createdAt              DateTime        @default(now()) @db.Timestamp(6)
+  updatedAt              DateTime        @updatedAt @db.Timestamp(6)
+}
+
+model AuthIdentity {
+  id             String       @id @default(uuid()) @db.Uuid
+  userId         String       @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider       AuthProvider
+  providerUserId String
+  email          String?
+  metadata       Json?
+  lastUsedAt     DateTime?    @db.Timestamp(6)
+  createdAt      DateTime     @default(now()) @db.Timestamp(6)
+  updatedAt      DateTime     @updatedAt @db.Timestamp(6)
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+}
+
+model Level {
+  id          String   @id @default(uuid()) @db.Uuid
+  levelNumber Int      @unique
+  name        String
+  requiredXp  Int
+  badgeIcon   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamp(6)
+  updatedAt   DateTime @updatedAt @db.Timestamp(6)
+
+  userProgress UserProgress[]
+}
+
+model UserProgress {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @unique @db.Uuid
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentLevelId       String?   @db.Uuid
+  currentLevel         Level?    @relation(fields: [currentLevelId], references: [id])
+  currentXp            Int       @default(0)
+  currentStreak        Int       @default(0)
+  longestStreak        Int       @default(0)
+  lastActivityDate     DateTime? @db.Timestamp(6)
+  totalSessions        Int       @default(0)
+  totalPracticeMinutes Int       @default(0)
+  createdAt            DateTime  @default(now()) @db.Timestamp(6)
+  updatedAt            DateTime  @updatedAt @db.Timestamp(6)
+
+  @@index([currentLevelId])
+}
+
+model DailyStreak {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityDate DateTime @db.Date
+  streakCount  Int      @default(1)
+  wasActive    Boolean  @default(true)
+  notes        String?
+  createdAt    DateTime @default(now()) @db.Timestamp(6)
+  updatedAt    DateTime @updatedAt @db.Timestamp(6)
+
+  @@unique([userId, activityDate])
+  @@index([userId, activityDate])
+}
+
+model XpEvent {
+  id             String        @id @default(uuid()) @db.Uuid
+  userId         String        @db.Uuid
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String?       @db.Uuid
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  badgeId        String?       @db.Uuid
+  badge          Badge?        @relation(fields: [badgeId], references: [id])
+  eventType      String
+  xpAmount       Int
+  reason         String?
+  occurredAt     DateTime      @default(now()) @db.Timestamp(6)
+  metadata       Json?
+
+  @@index([userId, occurredAt])
+  @@index([conversationId])
+}
+
+model Badge {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String   @unique
+  description String?
+  icon        String?
+  category    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamp(6)
+  updatedAt   DateTime @updatedAt @db.Timestamp(6)
+
+  userBadges UserBadge[]
+  xpEvents   XpEvent[]
+}
+
+model UserBadge {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badgeId   String   @db.Uuid
+  badge     Badge    @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  earnedAt  DateTime @default(now()) @db.Timestamp(6)
+  isVisible Boolean  @default(true)
+
+  @@unique([userId, badgeId])
+  @@index([userId])
+}
+
+model Conversation {
+  id                  String             @id @default(uuid()) @db.Uuid
+  userId              String             @db.Uuid
+  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  relatedRoomId       String?            @db.Uuid
+  relatedRoom         FriendRoom?        @relation(fields: [relatedRoomId], references: [id], onDelete: SetNull)
+  groupConversationId String?            @db.Uuid
+  groupConversation   GroupConversation? @relation(fields: [groupConversationId], references: [id], onDelete: SetNull)
+  title               String?
+  mode                ConversationMode   @default(CHAT)
+  status              ConversationStatus @default(ACTIVE)
+  startedAt           DateTime           @default(now()) @db.Timestamp(6)
+  endedAt             DateTime?          @db.Timestamp(6)
+  language            Language           @default(ENGLISH)
+  topic               String?
+  summary             String?
+  createdAt           DateTime           @default(now()) @db.Timestamp(6)
+  updatedAt           DateTime           @updatedAt @db.Timestamp(6)
+  deletedAt           DateTime?          @db.Timestamp(6)
+
+  messages          ConversationMessage[]
+  voiceSessions     VoiceSession[]
+  scores            CommunicationScore[]
+  xpEvents          XpEvent[]
+  speechTranscripts SpeechTranscript[]
+  notifications     Notification[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model ConversationMessage {
+  id              String                @id @default(uuid()) @db.Uuid
+  conversationId  String                @db.Uuid
+  conversation    Conversation          @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderUserId    String?               @db.Uuid
+  senderUser      User?                 @relation("sentMessages", fields: [senderUserId], references: [id], onDelete: SetNull)
+  parentMessageId String?               @db.Uuid
+  parentMessage   ConversationMessage?  @relation("replyThread", fields: [parentMessageId], references: [id], onDelete: SetNull)
+  replies         ConversationMessage[] @relation("replyThread")
+  role            MessageRole           @default(ASSISTANT)
+  content         String
+  messageOrder    Int
+  createdAt       DateTime              @default(now()) @db.Timestamp(6)
+  updatedAt       DateTime              @updatedAt @db.Timestamp(6)
+  isEdited        Boolean               @default(false)
+  metadata        Json?
+
+  @@index([conversationId, messageOrder])
+  @@index([senderUserId])
+}
+
+model VoiceSession {
+  id              String             @id @default(uuid()) @db.Uuid
+  conversationId  String             @db.Uuid
+  conversation    Conversation       @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId          String             @db.Uuid
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionStatus   VoiceSessionStatus @default(STARTED)
+  startedAt       DateTime           @default(now()) @db.Timestamp(6)
+  endedAt         DateTime?          @db.Timestamp(6)
+  audioProvider   String?
+  durationSeconds Int?
+  qualityScore    Float?
+  createdAt       DateTime           @default(now()) @db.Timestamp(6)
+  updatedAt       DateTime           @updatedAt @db.Timestamp(6)
+
+  transcripts SpeechTranscript[]
+
+  @@index([userId, startedAt])
+}
+
+model SpeechTranscript {
+  id              String       @id @default(uuid()) @db.Uuid
+  voiceSessionId  String       @db.Uuid
+  voiceSession    VoiceSession @relation(fields: [voiceSessionId], references: [id], onDelete: Cascade)
+  conversationId  String       @db.Uuid
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  rawText         String?
+  normalizedText  String?
+  language        Language     @default(ENGLISH)
+  confidenceScore Float?
+  recognizedAt    DateTime     @default(now()) @db.Timestamp(6)
+  speakerRole     MessageRole  @default(USER)
+
+  scores CommunicationScore[]
+
+  @@index([voiceSessionId])
+  @@index([conversationId])
+}
+
+model CommunicationScore {
+  id                 String            @id @default(uuid()) @db.Uuid
+  conversationId     String            @db.Uuid
+  conversation       Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId             String            @db.Uuid
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  speechTranscriptId String?           @db.Uuid
+  speechTranscript   SpeechTranscript? @relation(fields: [speechTranscriptId], references: [id], onDelete: SetNull)
+  overallScore       Float
+  fluencyScore       Float?
+  pronunciationScore Float?
+  grammarScore       Float?
+  confidenceScore    Float?
+  feedbackSummary    String?
+  scoredAt           DateTime          @default(now()) @db.Timestamp(6)
+
+  @@index([userId, scoredAt])
+  @@index([conversationId])
+}
+
+model Friendship {
+  id           String           @id @default(uuid()) @db.Uuid
+  userId       String           @db.Uuid
+  user         User             @relation("friendshipsAsUser", fields: [userId], references: [id], onDelete: Cascade)
+  friendUserId String           @db.Uuid
+  friendUser   User             @relation("friendshipsAsFriend", fields: [friendUserId], references: [id], onDelete: Cascade)
+  status       FriendshipStatus @default(ACCEPTED)
+  acceptedAt   DateTime?        @db.Timestamp(6)
+  createdAt    DateTime         @default(now()) @db.Timestamp(6)
+  updatedAt    DateTime         @updatedAt @db.Timestamp(6)
+
+  @@unique([userId, friendUserId])
+  @@index([userId])
+  @@index([friendUserId])
+}
+
+model FriendRequest {
+  id             String              @id @default(uuid()) @db.Uuid
+  senderUserId   String              @db.Uuid
+  senderUser     User                @relation("sentFriendRequests", fields: [senderUserId], references: [id], onDelete: Cascade)
+  receiverUserId String              @db.Uuid
+  receiverUser   User                @relation("receivedFriendRequests", fields: [receiverUserId], references: [id], onDelete: Cascade)
+  status         FriendRequestStatus @default(PENDING)
+  message        String?
+  createdAt      DateTime            @default(now()) @db.Timestamp(6)
+  updatedAt      DateTime            @updatedAt @db.Timestamp(6)
+  respondedAt    DateTime?           @db.Timestamp(6)
+
+  @@unique([senderUserId, receiverUserId])
+  @@index([receiverUserId, status])
+}
+
+model FriendRoom {
+  id              String    @id @default(uuid()) @db.Uuid
+  createdByUserId String    @db.Uuid
+  createdByUser   User      @relation("createdFriendRooms", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now()) @db.Timestamp(6)
+  updatedAt       DateTime  @updatedAt @db.Timestamp(6)
+  deletedAt       DateTime? @db.Timestamp(6)
+
+  members       RoomMember[]
+  conversations Conversation[]
+}
+
+model RoomMember {
+  id           String     @id @default(uuid()) @db.Uuid
+  friendRoomId String     @db.Uuid
+  friendRoom   FriendRoom @relation(fields: [friendRoomId], references: [id], onDelete: Cascade)
+  userId       String     @db.Uuid
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         RoomRole   @default(MEMBER)
+  joinedAt     DateTime   @default(now()) @db.Timestamp(6)
+  isActive     Boolean    @default(true)
+
+  @@unique([friendRoomId, userId])
+  @@index([userId])
+}
+
+model GroupConversation {
+  id              String                  @id @default(uuid()) @db.Uuid
+  createdByUserId String                  @db.Uuid
+  createdByUser   User                    @relation("createdGroupConversations", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  name            String?
+  topic           String?
+  status          GroupConversationStatus @default(ACTIVE)
+  createdAt       DateTime                @default(now()) @db.Timestamp(6)
+  updatedAt       DateTime                @updatedAt @db.Timestamp(6)
+  deletedAt       DateTime?               @db.Timestamp(6)
+  maxParticipants Int                     @default(10)
+
+  members       GroupConversationMember[]
+  conversations Conversation[]
+}
+
+model GroupConversationMember {
+  id                  String            @id @default(uuid()) @db.Uuid
+  groupConversationId String            @db.Uuid
+  groupConversation   GroupConversation @relation(fields: [groupConversationId], references: [id], onDelete: Cascade)
+  userId              String            @db.Uuid
+  user                User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role                RoomRole          @default(MEMBER)
+  joinedAt            DateTime          @default(now()) @db.Timestamp(6)
+  isActive            Boolean           @default(true)
+
+  @@unique([groupConversationId, userId])
+  @@index([userId])
+}
+
+model LeaderboardEntry {
+  id          String                @id @default(uuid()) @db.Uuid
+  userId      String                @db.Uuid
+  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  periodType  LeaderboardPeriodType
+  periodStart DateTime              @db.Timestamp(6)
+  periodEnd   DateTime              @db.Timestamp(6)
+  score       Int
+  rank        Int
+  metricType  LeaderboardMetricType
+  createdAt   DateTime              @default(now()) @db.Timestamp(6)
+  updatedAt   DateTime              @updatedAt @db.Timestamp(6)
+
+  @@unique([userId, periodType, periodStart, metricType])
+  @@index([periodType, metricType, rank])
+}
+
+model Notification {
+  id                    String           @id @default(uuid()) @db.Uuid
+  userId                String           @db.Uuid
+  user                  User             @relation("userNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  relatedUserId         String?          @db.Uuid
+  relatedUser           User?            @relation("relatedUserNotifications", fields: [relatedUserId], references: [id], onDelete: SetNull)
+  relatedConversationId String?          @db.Uuid
+  relatedConversation   Conversation?    @relation(fields: [relatedConversationId], references: [id], onDelete: SetNull)
+  type                  NotificationType
+  title                 String
+  body                  String
+  isRead                Boolean          @default(false)
+  createdAt             DateTime         @default(now()) @db.Timestamp(6)
+  readAt                DateTime?        @db.Timestamp(6)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+}
